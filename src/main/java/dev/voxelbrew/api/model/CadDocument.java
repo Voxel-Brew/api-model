@@ -1,5 +1,7 @@
 package dev.voxelbrew.api.model;
 
+import java.util.BitSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -16,7 +18,8 @@ public record CadDocument(
         Map<String, String> bodyNames,
         Map<String, String> featureNames,
         Map<String, List<String>> gcode,
-        Map<String, dev.voxelbrew.api.model.printing.PrintArtifact> printArtifacts) {
+        Map<String, dev.voxelbrew.api.model.printing.PrintArtifact> printArtifacts,
+        List<TimelineGroup> timelineGroups) {
     public static CadDocument empty() {
         var ids = new dev.voxelbrew.api.model.UuidGenerator();
         return new CadDocument(
@@ -40,6 +43,31 @@ public record CadDocument(
         if (id == null || !id.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) {
             throw new IllegalArgumentException(
                     field + " must contain 1–128 letters, digits, dots, underscores or hyphens");
+        }
+    }
+
+    private static void validateTimelineGroups(List<Feature> features, List<TimelineGroup> groups) {
+        if (groups.isEmpty()) return;
+        var positions = new HashMap<String, Integer>();
+        for (int i = 0; i < features.size(); i++) {
+            positions.put(features.get(i).id(), i);
+        }
+        var ids = new HashSet<String>();
+        var grouped = new BitSet(features.size());
+        for (var group : groups) {
+            if (!ids.add(group.id())) {
+                throw new IllegalArgumentException("Duplicate timeline group ID: " + group.id());
+            }
+            Integer first = positions.get(group.firstFeatureId());
+            Integer last = positions.get(group.lastFeatureId());
+            if (first == null || last == null || first > last) {
+                throw new IllegalArgumentException("Invalid timeline group range: " + group.name());
+            }
+            int occupied = grouped.nextSetBit(first);
+            if (occupied >= 0 && occupied <= last) {
+                throw new IllegalArgumentException("Timeline groups cannot overlap: " + group.name());
+            }
+            grouped.set(first, last + 1);
         }
     }
 
@@ -107,6 +135,31 @@ public record CadDocument(
         this(id, features, cursor, dev.voxelbrew.api.model.printing.PrintSetup.empty());
     }
 
+    public CadDocument(
+            String id,
+            List<Feature> features,
+            int cursor,
+            dev.voxelbrew.api.model.printing.PrintSetup printSetup,
+            dev.voxelbrew.api.model.parameters.ParameterSet parameters,
+            Map<String, BodyStyle> bodyStyles,
+            Map<String, String> bodyNames,
+            Map<String, String> featureNames,
+            Map<String, List<String>> gcode,
+            Map<String, dev.voxelbrew.api.model.printing.PrintArtifact> printArtifacts) {
+        this(
+                id,
+                features,
+                cursor,
+                printSetup,
+                parameters,
+                bodyStyles,
+                bodyNames,
+                featureNames,
+                gcode,
+                printArtifacts,
+                List.of());
+    }
+
     public CadDocument {
         parameters = parameters.withPrintSetup(printSetup);
         printArtifacts = Map.copyOf(printArtifacts);
@@ -139,19 +192,57 @@ public record CadDocument(
                 throw new ModelException(feature.id(), "duplicate feature ID");
             }
         }
+        timelineGroups = List.copyOf(timelineGroups);
+        validateTimelineGroups(features, timelineGroups);
         if (cursor < 0 || cursor > features.size()) {
             throw new IllegalArgumentException("cursor must be between 0 and " + features.size());
         }
     }
 
+    public CadDocument withTimelineGroups(List<TimelineGroup> groups) {
+        return new CadDocument(
+                id,
+                features,
+                cursor,
+                printSetup,
+                parameters,
+                bodyStyles,
+                bodyNames,
+                featureNames,
+                gcode,
+                printArtifacts,
+                groups);
+    }
+
     public CadDocument withPrintArtifacts(Map<String, dev.voxelbrew.api.model.printing.PrintArtifact> artifacts) {
         return new CadDocument(
-                id, features, cursor, printSetup, parameters, bodyStyles, bodyNames, featureNames, gcode, artifacts);
+                id,
+                features,
+                cursor,
+                printSetup,
+                parameters,
+                bodyStyles,
+                bodyNames,
+                featureNames,
+                gcode,
+                artifacts,
+                timelineGroups);
     }
 
     /** Complete UTF-8 jobs keyed by plate, with one element per source line. */
     public CadDocument withGcode(Map<String, List<String>> jobs) {
-        return new CadDocument(id, features, cursor, printSetup, parameters, bodyStyles, bodyNames, featureNames, jobs);
+        return new CadDocument(
+                id,
+                features,
+                cursor,
+                printSetup,
+                parameters,
+                bodyStyles,
+                bodyNames,
+                featureNames,
+                jobs,
+                Map.of(),
+                timelineGroups);
     }
 
     public List<String> activeGcode() {
