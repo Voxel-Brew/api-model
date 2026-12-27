@@ -1,7 +1,10 @@
 package dev.voxelbrew.api.model.parameters;
 
 import dev.voxelbrew.api.model.CadDocument;
+import dev.voxelbrew.api.model.printing.BedSettings;
+import dev.voxelbrew.api.model.printing.PrintSetup;
 import java.util.*;
+import java.util.function.Function;
 import javax.measure.Quantity;
 import lombok.NonNull;
 
@@ -147,8 +150,13 @@ public record ParameterSet(
         return new ParameterSet(parameters, configurations, active, bindings, generator, builtins);
     }
 
-    public ParameterSet withPrintSetup(dev.voxelbrew.api.model.printing.PrintSetup setup) {
-        var context = builtins.withPrintSetup(setup);
+    public ParameterSet withPrintSetup(PrintSetup setup) {
+        return withPrintSetup(setup, bodyId -> "");
+    }
+
+    /** Update slicer built-ins using the material assigned to each placed body ID. */
+    public ParameterSet withPrintSetup(PrintSetup setup, Function<String, String> bodyMaterial) {
+        var context = builtins.withPrintSetup(setup, BedSettings.read(setup).target(setup, bodyMaterial));
         return context == builtins
                 ? this
                 : new ParameterSet(parameters, configurations, active, bindings, uuidGenerator, context);
