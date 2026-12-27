@@ -67,6 +67,42 @@ class BedTemperatureLimitsTest {
                 .isEqualTo(BedSettings.Issue.CONFLICTING_PRESETS);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "bambu-lab-p1s,TEXTURED_PEI,ABS,90",
+        "bambu-lab-p1s,HIGH_TEMP,ASA,100",
+        "bambu-lab-a1-mini,SMOOTH_PEI,TPU,30",
+        "bambu-lab-a1-mini,BAMBU_3D_EFFECT,TPU,40",
+        "bambu-lab-a1,TEXTURED_PEI,TPU,45",
+        "snapmaker-u1,SMOOTH_PEI,ABS,100",
+        "snapmaker-u1,TEXTURED_PEI,ASA,100",
+        "snapmaker-u1,GRAPHIC_EFFECT,TPU,45",
+        "prusa-mk4s,TEXTURED_PEI,ASA,105",
+        "prusa-mk4s,SMOOTH_PEI,TPU,60"
+    })
+    void additionalFilamentsResolveForTheSelectedSurface(
+            String printerId, BedSettings.Surface surface, String filament, int expected) {
+        assertThat(new BedSettings(surface, null)
+                        .target(setup(printerId), List.of(filament))
+                        .requireCelsius())
+                .isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "bambu-lab-a1-mini,SMOOTH_PEI,ABS",
+        "bambu-lab-a1,TEXTURED_PEI,ASA",
+        "bambu-lab-p1s,SUPERTACK,TPU",
+        "bambu-lab-p1s,BAMBU_3D_EFFECT,ABS",
+        "snapmaker-u1,GRAPHIC_EFFECT,ASA"
+    })
+    void unsupportedCombinationsHaveNoAutomaticPreset(String printerId, BedSettings.Surface surface, String filament) {
+        assertThat(new BedSettings(surface, null)
+                        .target(setup(printerId), List.of(filament))
+                        .issue())
+                .isEqualTo(BedSettings.Issue.NO_PRESET);
+    }
+
     @Test
     void customTemperatureUsesTheLowerKnownLimitAndRetainsItsPhysicalSurface() {
         var setup = setup("snapmaker-u1");
