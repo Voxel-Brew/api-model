@@ -3,7 +3,8 @@ package dev.voxelbrew.api.model.printing;
 import static dev.voxelbrew.api.model.units.Measurements.*;
 
 import java.util.List;
-import java.util.Map;
+import java.util.Locale;
+import java.util.Optional;
 import javax.measure.Quantity;
 import javax.measure.quantity.Length;
 import javax.measure.quantity.Temperature;
@@ -14,9 +15,12 @@ public record PrintProfile(
         @NonNull Printer printer,
         @NonNull Material material,
         @NonNull ProcessSettings process) {
-    private static final Map<String, Material> MATERIALS = Map.of(
-            "PLA", new Material("PLA", quantity(1.75, MILLIMETRE), quantity(210, CELSIUS), quantity(60, CELSIUS)),
-            "PETG", new Material("PETG", quantity(1.75, MILLIMETRE), quantity(240, CELSIUS), quantity(80, CELSIUS)));
+    private static final List<Material> MATERIALS = List.of(
+            new Material("PLA", 1.75, 210, 60),
+            new Material("PETG", 1.75, 240, 80),
+            new Material("ABS", 1.75, 255, 100),
+            new Material("ASA", 1.75, 260, 105),
+            new Material("TPU", 1.75, 235, 60));
 
     public record Point(double x, double y) {
         public Point {
@@ -99,15 +103,14 @@ public record PrintProfile(
     public static PrintProfile resolve(PrintSetup setup) {
         if (setup.printerSnapshot() != null) {
             var snapshot = setup.printerSnapshot();
-            var legacy = resolve(PrintSetup.empty()
-                    .withProfile(setup.backendId(), "generic-marlin-200-0.4", setup.materialId(), setup.process()));
+            var material = requireMaterial(setup.materialId());
             return new PrintProfile(
                     snapshot.printer(),
                     new Material(
-                            legacy.material().id(),
+                            material.id(),
                             snapshot.filamentDiameter(),
-                            legacy.material().nozzleTemperature(),
-                            legacy.material().bedTemperature()),
+                            material.nozzleTemperature(),
+                            material.bedTemperature()),
                     setup.process());
         }
         double width = 200, depth = 200, height = 200;
@@ -134,13 +137,21 @@ public record PrintProfile(
                 height,
                 "marlin2",
                 "gcode");
-        var material = materialPreset(setup.materialId());
-        if (material == null) throw new IllegalArgumentException("Missing material profile: " + setup.materialId());
-        return new PrintProfile(printer, material, setup.process());
+        return new PrintProfile(printer, requireMaterial(setup.materialId()), setup.process());
     }
 
-    static Material materialPreset(String materialId) {
-        return MATERIALS.get(materialId);
+    /** Built-in filament presets in UI order. */
+    public static List<Material> materialPresets() {
+        return MATERIALS;
+    }
+
+    public static Optional<Material> materialPreset(@NonNull String materialId) {
+        String id = materialId.strip().toUpperCase(Locale.ROOT);
+        return MATERIALS.stream().filter(material -> material.id().equals(id)).findFirst();
+    }
+
+    private static Material requireMaterial(String id) {
+        return materialPreset(id).orElseThrow(() -> new IllegalArgumentException("Missing material profile: " + id));
     }
 
     public PrintProfile {}

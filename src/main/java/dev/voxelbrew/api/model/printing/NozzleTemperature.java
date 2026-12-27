@@ -28,7 +28,7 @@ public record NozzleTemperature(Integer overrideCelsius) {
 
     public static OptionalDouble preset(String materialId) {
         var material = PrintProfile.materialPreset(materialId);
-        return material == null ? OptionalDouble.empty() : OptionalDouble.of(material.nozzleTemperature());
+        return material.isPresent() ? OptionalDouble.of(material.get().nozzleTemperature()) : OptionalDouble.empty();
     }
 
     public NozzleTemperature {
