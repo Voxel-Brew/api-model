@@ -9,10 +9,11 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import lombok.NonNull;
 
-/** Applied physical build surface and optional all-layer bed target for a print setup. */
-public record BedSettings(@NonNull Surface surface, Integer overrideCelsius) {
+/** Physical build surface and optional all-layer bed target for a print setup. */
+public record BedSettings(@NonNull Surface surface, Integer overrideCelsius, boolean custom) {
     private static final String SURFACE = "process.build-surface";
     private static final String TEMPERATURE = "process.bed-temperature";
+    private static final String CUSTOM_TEMPERATURE = "process.bed-temperature-custom";
 
     public enum Surface {
         GENERIC("generic"),
@@ -45,10 +46,12 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius) {
     public enum Issue {
         NO_PRESET,
         CONFLICTING_PRESETS,
+        MISSING_CUSTOM_TEMPERATURE,
         OUTSIDE_PRINTER_RANGE
     }
 
-    public record Target(int celsius, Issue issue, int maximumCelsius) {
+    /** A null maximum means that neither the printer nor the selected surface has a documented limit. */
+    public record Target(int celsius, Issue issue, Integer maximumCelsius) {
         public int requireCelsius() {
             if (issue != null) throw new IllegalArgumentException(problem());
             return celsius;
@@ -61,7 +64,11 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius) {
                     "No bed temperature preset for the selected printer, surface and filament. Enter a manual temperature.";
                 case CONFLICTING_PRESETS ->
                     "Filaments have different bed temperature presets. Enter one manual temperature.";
-                case OUTSIDE_PRINTER_RANGE -> "Bed temperature must be between 0 and " + maximumCelsius + " °C.";
+                case MISSING_CUSTOM_TEMPERATURE -> "Enter a custom bed temperature in °C.";
+                case OUTSIDE_PRINTER_RANGE ->
+                    maximumCelsius == null
+                            ? "Bed temperature must be at least 0 °C."
+                            : "Bed temperature must be between 0 and " + maximumCelsius + " °C.";
             };
         }
     }
@@ -70,7 +77,8 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius) {
         var settings = setup.workspaceSettings();
         return new BedSettings(
                 Surface.parse(settings.getOrDefault(SURFACE, Surface.GENERIC.id())),
-                settings.containsKey(TEMPERATURE) ? parseCelsius(settings.get(TEMPERATURE)) : null);
+                settings.containsKey(TEMPERATURE) ? parseCelsius(settings.get(TEMPERATURE)) : null,
+                Boolean.parseBoolean(settings.get(CUSTOM_TEMPERATURE)));
     }
 
     public static int parseCelsius(String text) {
@@ -79,14 +87,6 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius) {
         } catch (NumberFormatException invalid) {
             throw new IllegalArgumentException("Enter a whole number in °C for the bed temperature.", invalid);
         }
-    }
-
-    public static int maximumCelsius(String printerId) {
-        return switch (printerId) {
-            case "bambu-lab-a1-mini" -> 80;
-            case "bambu-lab-a1", "bambu-lab-p1s", "snapmaker-u1" -> 100;
-            default -> 150;
-        };
     }
 
     private static Integer preset(Surface surface, String printerId, String material) {
@@ -113,8 +113,17 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius) {
         };
     }
 
-    private static Target checked(int celsius, int max) {
-        return new Target(celsius, celsius < 0 || celsius > max ? Issue.OUTSIDE_PRINTER_RANGE : null, max);
+    private static Target checked(int celsius, Integer max) {
+        return new Target(
+                celsius, celsius < 0 || max != null && celsius > max ? Issue.OUTSIDE_PRINTER_RANGE : null, max);
+    }
+
+    public BedSettings(Surface surface, Integer overrideCelsius) {
+        this(surface, overrideCelsius, false);
+    }
+
+    public BedSettings {
+        custom = custom || overrideCelsius != null || surface == Surface.CUSTOM;
     }
 
     public Map<String, String> applyTo(Map<String, String> settings) {
@@ -123,6 +132,8 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius) {
         else result.put(SURFACE, surface.id());
         if (overrideCelsius == null) result.remove(TEMPERATURE);
         else result.put(TEMPERATURE, overrideCelsius.toString());
+        if (custom && overrideCelsius == null && surface != Surface.CUSTOM) result.put(CUSTOM_TEMPERATURE, "true");
+        else result.remove(CUSTOM_TEMPERATURE);
         return result;
     }
 
@@ -136,7 +147,7 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius) {
 
     /** Resolve the project-wide target across all virtual plates. */
     public Target target(PrintSetup setup, Function<String, String> bodyMaterial) {
-        if (overrideCelsius != null) return target(setup, List.of());
+        if (custom) return target(setup, List.of());
         var materials = setup.plates().stream()
                 .flatMap(plate -> plate.instances().stream())
                 .map(instance -> instance.bodyId())
@@ -147,9 +158,12 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius) {
     }
 
     public Target target(PrintSetup setup, List<String> materials) {
-        int max = maximumCelsius(setup.printerId());
-        if (surface == Surface.GRAPHIC_EFFECT) max = Math.min(max, 79);
-        if (overrideCelsius != null) return checked(overrideCelsius, max);
+        Integer max = BedTemperatureLimits.maximumCelsius(setup.printerId(), surface);
+        if (custom) {
+            return overrideCelsius == null
+                    ? new Target(0, Issue.MISSING_CUSTOM_TEMPERATURE, max)
+                    : checked(overrideCelsius, max);
+        }
 
         var candidates = (materials.isEmpty() ? List.of(setup.materialId()) : materials)
                 .stream()
