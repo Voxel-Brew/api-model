@@ -4,9 +4,13 @@ import static org.assertj.core.api.Assertions.*;
 
 import dev.voxelbrew.api.model.mesh.MeshOptions;
 import dev.voxelbrew.api.model.parameters.BuiltinParameters;
+import dev.voxelbrew.api.model.parameters.ParameterSet;
+import dev.voxelbrew.api.model.parameters.ParameterUnit;
+import dev.voxelbrew.api.model.printing.BedSettings;
 import dev.voxelbrew.api.model.printing.ManufacturingModel;
 import dev.voxelbrew.api.model.printing.PrintProfile;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +32,40 @@ class ModelApiTest {
         assertThat(BuiltinParameters.isString("vb.slicer.nozzle_diameter")).isFalse();
         assertThatThrownBy(() -> parameters.remove("vb.slicer.layer_height"))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void bedTemperatureBuiltInUsesMaterialOnAnyPlateAndTracksCustomTargets() {
+        String parameter = "vb.slicer.bed_temperature";
+        String reference = "$" + parameter;
+        var defaults = CadDocument.empty();
+        var setup = defaults.printSetup()
+                .addPlate("extra")
+                .withInstances(List.of(new BodyInstance("part", "body", Transform.IDENTITY)))
+                .selectPlate(defaults.printSetup().activePlateId());
+        var styles = Map.of("body", new BodyStyle("PETG", BodyStyle.DEFAULT.color()));
+        var automatic = new CadDocument("bed", List.of(), 0, setup, ParameterSet.empty(), styles);
+        assertThat(automatic.parameters().value(reference, ParameterUnit.NUMBER))
+                .isEqualTo(80);
+        assertThat(automatic.parameters().allParameters())
+                .anyMatch(row -> row.name().equals(parameter));
+        assertThat(BuiltinParameters.isString(parameter)).isFalse();
+        assertThat(defaults.parameters().value(reference, ParameterUnit.NUMBER)).isEqualTo(60);
+
+        var manual = new BedSettings(BedSettings.Surface.CUSTOM, 0).apply(setup);
+        var custom = new CadDocument("bed", List.of(), 0, manual, automatic.parameters(), styles);
+        assertThat(custom.parameters().value(reference, ParameterUnit.NUMBER)).isZero();
+        assertThat(automatic.parameters().value(reference, ParameterUnit.NUMBER))
+                .isEqualTo(80);
+
+        var missing = new BedSettings(BedSettings.Surface.CUSTOM, null).apply(setup);
+        var unresolved = new CadDocument("bed", List.of(), 0, missing, custom.parameters(), styles);
+        assertThat(unresolved.parameters().allParameters())
+                .noneMatch(row -> row.name().equals(parameter));
+        assertThatThrownBy(() -> unresolved.parameters().value(reference, ParameterUnit.NUMBER))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(unresolved.parameters().value("$vb.slicer.walls", ParameterUnit.NUMBER))
+                .isEqualTo(2);
     }
 
     @Test
