@@ -3,6 +3,7 @@ package dev.voxelbrew.api.model.printing;
 import static dev.voxelbrew.api.model.units.Measurements.*;
 
 import java.util.List;
+import java.util.Map;
 import javax.measure.Quantity;
 import javax.measure.quantity.Length;
 import javax.measure.quantity.Temperature;
@@ -13,6 +14,10 @@ public record PrintProfile(
         @NonNull Printer printer,
         @NonNull Material material,
         @NonNull ProcessSettings process) {
+    private static final Map<String, Material> MATERIALS = Map.of(
+            "PLA", new Material("PLA", quantity(1.75, MILLIMETRE), quantity(210, CELSIUS), quantity(60, CELSIUS)),
+            "PETG", new Material("PETG", quantity(1.75, MILLIMETRE), quantity(240, CELSIUS), quantity(80, CELSIUS)));
+
     public record Point(double x, double y) {
         public Point {
             if (!Double.isFinite(x) || !Double.isFinite(y)) throw new IllegalArgumentException("nonfinite bed point");
@@ -129,14 +134,13 @@ public record PrintProfile(
                 height,
                 "marlin2",
                 "gcode");
-        var material = switch (setup.materialId()) {
-            case "PLA" ->
-                new Material("PLA", quantity(1.75, MILLIMETRE), quantity(210, CELSIUS), quantity(60, CELSIUS));
-            case "PETG" ->
-                new Material("PETG", quantity(1.75, MILLIMETRE), quantity(240, CELSIUS), quantity(80, CELSIUS));
-            default -> throw new IllegalArgumentException("Missing material profile: " + setup.materialId());
-        };
+        var material = materialPreset(setup.materialId());
+        if (material == null) throw new IllegalArgumentException("Missing material profile: " + setup.materialId());
         return new PrintProfile(printer, material, setup.process());
+    }
+
+    static Material materialPreset(String materialId) {
+        return MATERIALS.get(materialId);
     }
 
     public PrintProfile {}
