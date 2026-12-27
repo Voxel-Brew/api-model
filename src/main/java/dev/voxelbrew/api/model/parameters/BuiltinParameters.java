@@ -1,6 +1,7 @@
 package dev.voxelbrew.api.model.parameters;
 
 import dev.voxelbrew.api.model.printing.HardwareSettings;
+import dev.voxelbrew.api.model.printing.NozzleTemperature;
 import dev.voxelbrew.api.model.printing.PrintProfile;
 import dev.voxelbrew.api.model.printing.PrintSetup;
 import dev.voxelbrew.api.model.printing.ProcessSettings;
@@ -22,6 +23,7 @@ public final class BuiltinParameters {
     private final FileMetadata file;
     private final ProcessSettings process;
     private final HardwareSettings hardware;
+    private final double nozzleTemperature;
 
     private static final class FileMetadata {
         private volatile long version;
@@ -36,6 +38,10 @@ public final class BuiltinParameters {
                 s -> s.hardware == null
                         ? DEFAULT_PROFILE.printer().nozzleMm()
                         : s.hardware.printer().nozzleMm()),
+        NOZZLE_TEMPERATURE(
+                ParameterUnit.NUMBER,
+                "Nozzle temperature in °C (manual value or selected filament preset)",
+                s -> s.nozzleTemperature),
         FILAMENT_DIAMETER(
                 ParameterUnit.MM,
                 "Filament diameter",
@@ -75,21 +81,31 @@ public final class BuiltinParameters {
         }
     }
 
-    public BuiltinParameters() {
-        this(new FileMetadata(), DEFAULT_SETUP);
+    private static double nozzleTemperature(PrintSetup setup) {
+        double preset = NozzleTemperature.preset(setup.materialId())
+                .orElse(DEFAULT_PROFILE.material().nozzleTemperature());
+        return NozzleTemperature.read(setup).target(preset);
     }
 
-    private BuiltinParameters(FileMetadata file, PrintSetup setup) {
+    public BuiltinParameters() {
+        this(new FileMetadata(), DEFAULT_SETUP, DEFAULT_PROFILE.material().nozzleTemperature());
+    }
+
+    private BuiltinParameters(FileMetadata file, PrintSetup setup, double nozzleTemperature) {
         this.file = file;
         this.process = setup.process();
         this.hardware = setup.printerSnapshot();
+        this.nozzleTemperature = nozzleTemperature;
     }
 
     BuiltinParameters withPrintSetup(PrintSetup next) {
-        if (process.equals(next.process()) && Objects.equals(hardware, next.printerSnapshot())) {
+        double temperature = nozzleTemperature(next);
+        if (process.equals(next.process())
+                && Objects.equals(hardware, next.printerSnapshot())
+                && Double.compare(nozzleTemperature, temperature) == 0) {
             return this;
         }
-        return new BuiltinParameters(file, next);
+        return new BuiltinParameters(file, next, temperature);
     }
 
     Map<String, Quantity<?>> numericValues() {
