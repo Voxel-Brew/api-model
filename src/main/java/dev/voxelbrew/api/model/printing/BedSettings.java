@@ -110,8 +110,41 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius, boo
                     case TEXTURED_PEI -> bambu ? 70 : 85;
                     case BAMBU_3D_EFFECT, GRAPHIC_EFFECT, CUSTOM -> null;
                 };
+            case "ABS", "ASA" ->
+                switch (surface) {
+                    case SMOOTH_PEI, TEXTURED_PEI -> engineeringPreset(printerId, material, bambu, snapmakerU1);
+                    case HIGH_TEMP -> bambu ? engineeringPreset(printerId, material, true, false) : null;
+                    case SUPERTACK, BAMBU_3D_EFFECT, GRAPHIC_EFFECT, CUSTOM -> null;
+                };
+            case "TPU" ->
+                switch (surface) {
+                    case SMOOTH_PEI, TEXTURED_PEI -> bambu ? bambuTpuPreset(printerId) : standardPreset("TPU");
+                    case HIGH_TEMP -> bambu ? bambuTpuPreset(printerId) : null;
+                    case BAMBU_3D_EFFECT -> bambu ? 40 : null;
+                    case GRAPHIC_EFFECT -> snapmakerU1 ? 45 : null;
+                    case SUPERTACK, CUSTOM -> null;
+                };
             default -> null;
         };
+    }
+
+    private static Integer engineeringPreset(String printerId, String material, boolean bambu, boolean snapmakerU1) {
+        if (printerId.equals("bambu-lab-a1") || printerId.equals("bambu-lab-a1-mini")) return null;
+        if (bambu) return material.equalsIgnoreCase("ABS") ? 90 : 100;
+        if (snapmakerU1) return 100;
+        return standardPreset(material);
+    }
+
+    private static int bambuTpuPreset(String printerId) {
+        return switch (printerId) {
+            case "bambu-lab-a1-mini" -> 30;
+            case "bambu-lab-a1" -> 45;
+            default -> 35;
+        };
+    }
+
+    private static int standardPreset(String material) {
+        return (int) PrintProfile.materialPreset(material).orElseThrow().bedTemperature();
     }
 
     private static Target checked(int celsius, Integer max) {

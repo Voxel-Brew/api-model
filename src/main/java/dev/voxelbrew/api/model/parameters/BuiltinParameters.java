@@ -99,8 +99,7 @@ public final class BuiltinParameters {
         this(new FileMetadata(), DEFAULT_SETUP, DEFAULT_PROFILE.material().nozzleTemperature(), DEFAULT_BED);
     }
 
-    private BuiltinParameters(
-            FileMetadata file, PrintSetup setup, double nozzleTemperature, BedSettings.Target bed) {
+    private BuiltinParameters(FileMetadata file, PrintSetup setup, double nozzleTemperature, BedSettings.Target bed) {
         this.file = file;
         this.process = setup.process();
         this.hardware = setup.printerSnapshot();
