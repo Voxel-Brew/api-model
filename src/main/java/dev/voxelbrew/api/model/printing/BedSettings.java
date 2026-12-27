@@ -16,20 +16,22 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius, boo
     private static final String CUSTOM_TEMPERATURE = "process.bed-temperature-custom";
 
     public enum Surface {
-        GENERIC("generic"),
-        SMOOTH_PEI("smooth-pei"),
         TEXTURED_PEI("textured-pei"),
+        SMOOTH_PEI("smooth-pei"),
         SUPERTACK("supertack"),
         HIGH_TEMP("high-temp"),
         BAMBU_3D_EFFECT("bambu-3d-effect"),
         GRAPHIC_EFFECT("graphic-effect"),
         CUSTOM("custom");
 
+        public static final Surface DEFAULT = TEXTURED_PEI;
         private final String id;
 
         public static Surface parse(String value) {
+            String id = value.strip();
+            if (id.equalsIgnoreCase("generic")) return DEFAULT;
             return Arrays.stream(values())
-                    .filter(surface -> surface.id.equalsIgnoreCase(value.strip()))
+                    .filter(surface -> surface.id.equalsIgnoreCase(id))
                     .findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("Unknown build surface: " + value));
         }
@@ -76,7 +78,7 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius, boo
     public static BedSettings read(PrintSetup setup) {
         var settings = setup.workspaceSettings();
         return new BedSettings(
-                Surface.parse(settings.getOrDefault(SURFACE, Surface.GENERIC.id())),
+                Surface.parse(settings.getOrDefault(SURFACE, Surface.DEFAULT.id())),
                 settings.containsKey(TEMPERATURE) ? parseCelsius(settings.get(TEMPERATURE)) : null,
                 Boolean.parseBoolean(settings.get(CUSTOM_TEMPERATURE)));
     }
@@ -95,7 +97,7 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius, boo
         return switch (material.toUpperCase(Locale.ROOT)) {
             case "PLA" ->
                 switch (surface) {
-                    case GENERIC, SMOOTH_PEI -> 60;
+                    case SMOOTH_PEI -> 60;
                     case TEXTURED_PEI -> bambu ? 65 : 60;
                     case SUPERTACK -> bambu ? 45 : null;
                     case HIGH_TEMP, BAMBU_3D_EFFECT -> bambu ? 60 : null;
@@ -104,7 +106,6 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius, boo
                 };
             case "PETG" ->
                 switch (surface) {
-                    case GENERIC -> 80;
                     case SMOOTH_PEI, HIGH_TEMP -> bambu ? 70 : null;
                     case TEXTURED_PEI -> bambu ? 70 : 85;
                     case SUPERTACK, BAMBU_3D_EFFECT, GRAPHIC_EFFECT, CUSTOM -> null;
@@ -128,8 +129,7 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius, boo
 
     public Map<String, String> applyTo(Map<String, String> settings) {
         var result = new TreeMap<>(settings);
-        if (surface == Surface.GENERIC) result.remove(SURFACE);
-        else result.put(SURFACE, surface.id());
+        result.put(SURFACE, surface.id());
         if (overrideCelsius == null) result.remove(TEMPERATURE);
         else result.put(TEMPERATURE, overrideCelsius.toString());
         if (custom && overrideCelsius == null && surface != Surface.CUSTOM) result.put(CUSTOM_TEMPERATURE, "true");

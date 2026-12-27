@@ -4,6 +4,7 @@ import static dev.voxelbrew.api.model.printing.BedSettings.Surface.*;
 import static org.assertj.core.api.Assertions.*;
 
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -12,6 +13,20 @@ class BedTemperatureLimitsTest {
     private static PrintSetup setup(String printerId) {
         var empty = PrintSetup.empty();
         return empty.withProfile(empty.backendId(), printerId, empty.materialId(), empty.process());
+    }
+
+    @Test
+    void texturedPeiReplacesTheLegacyGenericSurfaceAndKeepsManualTemperatures() {
+        var printer = setup("bambu-lab-a1-mini");
+        var defaults = BedSettings.read(printer);
+        assertThat(defaults.surface()).isEqualTo(TEXTURED_PEI);
+        assertThat(defaults.target(printer, List.of()).requireCelsius()).isEqualTo(65);
+        var legacy = printer.withWorkspaceSettings(
+                Map.of("process.build-surface", "generic", "process.bed-temperature", "48"));
+        var bed = BedSettings.read(legacy);
+        assertThat(bed.surface()).isEqualTo(TEXTURED_PEI);
+        assertThat(bed.target(legacy, List.of()).requireCelsius()).isEqualTo(48);
+        assertThat(bed.apply(legacy).workspaceSettings()).containsEntry("process.build-surface", "textured-pei");
     }
 
     @ParameterizedTest
@@ -32,9 +47,11 @@ class BedTemperatureLimitsTest {
     })
     void namedAndExportedProfilesUseTheirOwnPrinterLimit(String printerId, int maximum) {
         var setup = setup(printerId);
-        assertThat(new BedSettings(GENERIC, maximum).target(setup, List.of()).requireCelsius())
+        assertThat(new BedSettings(TEXTURED_PEI, maximum)
+                        .target(setup, List.of())
+                        .requireCelsius())
                 .isEqualTo(maximum);
-        assertThat(new BedSettings(GENERIC, maximum + 1)
+        assertThat(new BedSettings(TEXTURED_PEI, maximum + 1)
                         .target(setup, List.of())
                         .issue())
                 .isEqualTo(BedSettings.Issue.OUTSIDE_PRINTER_RANGE);
@@ -63,11 +80,11 @@ class BedTemperatureLimitsTest {
     @Test
     void unknownPrinterUsesKnownPlateLimitWithoutInventingItsOwn() {
         var custom = setup("user-printer");
-        assertThat(new BedSettings(GENERIC, 151).target(custom, List.of()).maximumCelsius())
+        assertThat(new BedSettings(TEXTURED_PEI, 151).target(custom, List.of()).maximumCelsius())
                 .isNull();
-        assertThat(new BedSettings(GENERIC, 151).target(custom, List.of()).requireCelsius())
+        assertThat(new BedSettings(TEXTURED_PEI, 151).target(custom, List.of()).requireCelsius())
                 .isEqualTo(151);
-        assertThat(new BedSettings(GENERIC, -1).target(custom, List.of()).issue())
+        assertThat(new BedSettings(TEXTURED_PEI, -1).target(custom, List.of()).issue())
                 .isEqualTo(BedSettings.Issue.OUTSIDE_PRINTER_RANGE);
         assertThat(new BedSettings(BAMBU_3D_EFFECT, 66)
                         .target(custom, List.of())
