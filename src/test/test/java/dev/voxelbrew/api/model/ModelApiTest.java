@@ -46,7 +46,7 @@ class ModelApiTest {
         var styles = Map.of("body", new BodyStyle("PETG", BodyStyle.DEFAULT.color()));
         var automatic = new CadDocument("bed", List.of(), 0, setup, ParameterSet.empty(), styles);
         assertThat(automatic.parameters().value(reference, ParameterUnit.NUMBER))
-                .isEqualTo(80);
+                .isEqualTo(85);
         assertThat(automatic.parameters().allParameters())
                 .anyMatch(row -> row.name().equals(parameter));
         assertThat(BuiltinParameters.isString(parameter)).isFalse();
@@ -56,7 +56,7 @@ class ModelApiTest {
         var custom = new CadDocument("bed", List.of(), 0, manual, automatic.parameters(), styles);
         assertThat(custom.parameters().value(reference, ParameterUnit.NUMBER)).isZero();
         assertThat(automatic.parameters().value(reference, ParameterUnit.NUMBER))
-                .isEqualTo(80);
+                .isEqualTo(85);
 
         var missing = new BedSettings(BedSettings.Surface.CUSTOM, null).apply(setup);
         var unresolved = new CadDocument("bed", List.of(), 0, missing, custom.parameters(), styles);

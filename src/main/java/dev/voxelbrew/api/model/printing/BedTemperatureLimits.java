@@ -83,7 +83,7 @@ class BedTemperatureLimits {
             case HIGH_TEMP, SUPERTACK -> 120;
             case SMOOTH_PEI -> smoothPeiLimit(printerId);
             case TEXTURED_PEI -> printerId.startsWith("bambu-lab-") ? 180 : null;
-            case GENERIC, CUSTOM -> null;
+            case CUSTOM -> null;
         };
     }
 
