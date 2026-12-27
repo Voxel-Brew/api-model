@@ -1,5 +1,6 @@
 package dev.voxelbrew.api.model.parameters;
 
+import dev.voxelbrew.api.model.printing.BedSettings;
 import dev.voxelbrew.api.model.printing.HardwareSettings;
 import dev.voxelbrew.api.model.printing.NozzleTemperature;
 import dev.voxelbrew.api.model.printing.PrintProfile;
@@ -18,12 +19,15 @@ import lombok.RequiredArgsConstructor;
 public final class BuiltinParameters {
     private static final PrintSetup DEFAULT_SETUP = PrintSetup.empty();
     private static final PrintProfile DEFAULT_PROFILE = PrintProfile.resolve(DEFAULT_SETUP);
+    private static final BedSettings.Target DEFAULT_BED =
+            BedSettings.read(DEFAULT_SETUP).target(DEFAULT_SETUP, List.of());
     private static final Map<String, SlicerSetting> SLICER_SETTINGS = Arrays.stream(SlicerSetting.values())
             .collect(java.util.stream.Collectors.toUnmodifiableMap(SlicerSetting::key, setting -> setting));
     private final FileMetadata file;
     private final ProcessSettings process;
     private final HardwareSettings hardware;
     private final double nozzleTemperature;
+    private final BedSettings.Target bed;
 
     private static final class FileMetadata {
         private volatile long version;
@@ -48,6 +52,10 @@ public final class BuiltinParameters {
                 s -> s.hardware == null
                         ? DEFAULT_PROFILE.material().filamentDiameter()
                         : s.hardware.filamentDiameter()),
+        BED_TEMPERATURE(
+                ParameterUnit.NUMBER,
+                "Target bed temperature in °C",
+                s -> s.bed.issue() == null ? s.bed.celsius() : Double.NaN),
         LAYER_HEIGHT(ParameterUnit.MM, "Layer height", s -> s.process.layerHeight()),
         WALLS(ParameterUnit.NUMBER, "Number of perimeter walls", s -> s.process.walls()),
         INFILL_PERCENT(ParameterUnit.NUMBER, "Infill percentage (0 to 100)", s -> s.process.infillPercent()),
@@ -88,31 +96,35 @@ public final class BuiltinParameters {
     }
 
     public BuiltinParameters() {
-        this(new FileMetadata(), DEFAULT_SETUP, DEFAULT_PROFILE.material().nozzleTemperature());
+        this(new FileMetadata(), DEFAULT_SETUP, DEFAULT_PROFILE.material().nozzleTemperature(), DEFAULT_BED);
     }
 
-    private BuiltinParameters(FileMetadata file, PrintSetup setup, double nozzleTemperature) {
+    private BuiltinParameters(
+            FileMetadata file, PrintSetup setup, double nozzleTemperature, BedSettings.Target bed) {
         this.file = file;
         this.process = setup.process();
         this.hardware = setup.printerSnapshot();
         this.nozzleTemperature = nozzleTemperature;
+        this.bed = bed;
     }
 
-    BuiltinParameters withPrintSetup(PrintSetup next) {
+    BuiltinParameters withPrintSetup(PrintSetup next, BedSettings.Target nextBed) {
         double temperature = nozzleTemperature(next);
         if (process.equals(next.process())
                 && Objects.equals(hardware, next.printerSnapshot())
-                && Double.compare(nozzleTemperature, temperature) == 0) {
+                && Double.compare(nozzleTemperature, temperature) == 0
+                && bed.equals(nextBed)) {
             return this;
         }
-        return new BuiltinParameters(file, next, temperature);
+        return new BuiltinParameters(file, next, temperature, nextBed);
     }
 
     Map<String, Quantity<?>> numericValues() {
         var values = new LinkedHashMap<String, Quantity<?>>();
         values.put("vb.project.version", ParameterUnit.NUMBER.quantity(fileVersion()));
         for (var setting : SlicerSetting.values()) {
-            values.put(setting.key(), setting.unit.quantity(setting.read.applyAsDouble(this)));
+            double value = setting.read.applyAsDouble(this);
+            if (Double.isFinite(value)) values.put(setting.key(), setting.unit.quantity(value));
         }
         return values;
     }
@@ -151,7 +163,11 @@ public final class BuiltinParameters {
 
     public Object value(String name) {
         var setting = SLICER_SETTINGS.get(name);
-        if (setting != null) return setting.unit.quantity(setting.read.applyAsDouble(this));
+        if (setting != null) {
+            double value = setting.read.applyAsDouble(this);
+            if (!Double.isFinite(value)) throw new IllegalArgumentException(bed.problem());
+            return setting.unit.quantity(value);
+        }
         if (name.equals("vb.project.version")) return ParameterUnit.NUMBER.quantity(fileVersion());
         var now = OffsetDateTime.now(ZoneOffset.UTC);
         return switch (name) {
@@ -185,9 +201,15 @@ public final class BuiltinParameters {
                 row("os.version", "Operating system version"),
                 row("os.arch", "Operating system architecture")));
         for (var setting : SlicerSetting.values()) {
+            double value = setting.read.applyAsDouble(this);
+            if (!Double.isFinite(value)) continue;
             String key = setting.key();
             rows.add(new ParameterSet.Parameter(
-                    key, key, setting.unit, Expressions.format(value(key)), setting.description + " (read-only)"));
+                    key,
+                    key,
+                    setting.unit,
+                    Expressions.format(setting.unit.quantity(value)),
+                    setting.description + " (read-only)"));
         }
         return List.copyOf(rows);
     }
