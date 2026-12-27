@@ -7,8 +7,6 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 class BedTemperatureLimits {
     static Integer maximumCelsius(String printerId, Surface surface) {
-        // The printer catalog exports editable copies with a custom- prefix.
-        if (printerId.startsWith("custom-")) printerId = printerId.substring("custom-".length());
         Integer printer = printerLimit(printerId);
         Integer plate = plateLimit(printerId, surface);
         if (printer == null) return plate;

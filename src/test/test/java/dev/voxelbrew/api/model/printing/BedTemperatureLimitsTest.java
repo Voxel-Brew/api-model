@@ -58,6 +58,16 @@ class BedTemperatureLimitsTest {
     }
 
     @Test
+    void superTackUsesDifferentPresetsForPlaAndPetgOnAnExportedBambuProfile() {
+        var printer = setup("custom-bambu-lab-a1-mini");
+        var bed = new BedSettings(SUPERTACK, null);
+        assertThat(bed.target(printer, List.of("PLA"))).isEqualTo(new BedSettings.Target(45, null, 80));
+        assertThat(bed.target(printer, List.of("PETG"))).isEqualTo(new BedSettings.Target(70, null, 80));
+        assertThat(bed.target(printer, List.of("PLA", "PETG")).issue())
+                .isEqualTo(BedSettings.Issue.CONFLICTING_PRESETS);
+    }
+
+    @Test
     void customTemperatureUsesTheLowerKnownLimitAndRetainsItsPhysicalSurface() {
         var setup = setup("snapmaker-u1");
         var emptyCustom = new BedSettings(GRAPHIC_EFFECT, null, true);

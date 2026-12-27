@@ -106,9 +106,9 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius, boo
                 };
             case "PETG" ->
                 switch (surface) {
-                    case SMOOTH_PEI, HIGH_TEMP -> bambu ? 70 : null;
+                    case SMOOTH_PEI, SUPERTACK, HIGH_TEMP -> bambu ? 70 : null;
                     case TEXTURED_PEI -> bambu ? 70 : 85;
-                    case SUPERTACK, BAMBU_3D_EFFECT, GRAPHIC_EFFECT, CUSTOM -> null;
+                    case BAMBU_3D_EFFECT, GRAPHIC_EFFECT, CUSTOM -> null;
                 };
             default -> null;
         };
@@ -158,7 +158,10 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius, boo
     }
 
     public Target target(PrintSetup setup, List<String> materials) {
-        Integer max = BedTemperatureLimits.maximumCelsius(setup.printerId(), surface);
+        // The printer catalog exports editable copies with a custom- prefix.
+        String profileId = setup.printerId();
+        String printerId = profileId.startsWith("custom-") ? profileId.substring("custom-".length()) : profileId;
+        Integer max = BedTemperatureLimits.maximumCelsius(printerId, surface);
         if (custom) {
             return overrideCelsius == null
                     ? new Target(0, Issue.MISSING_CUSTOM_TEMPERATURE, max)
@@ -168,7 +171,7 @@ public record BedSettings(@NonNull Surface surface, Integer overrideCelsius, boo
         var candidates = (materials.isEmpty() ? List.of(setup.materialId()) : materials)
                 .stream()
                         .map(material -> material.isBlank() ? setup.materialId() : material)
-                        .map(material -> preset(surface, setup.printerId(), material))
+                        .map(material -> preset(surface, printerId, material))
                         .distinct()
                         .toList();
         if (candidates.contains(null)) return new Target(0, Issue.NO_PRESET, max);
